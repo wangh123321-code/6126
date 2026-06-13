@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=1920, initial-scale=1.0">
+  <title>全国游泳冠军赛 实时成绩</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="big-screen">
+    <header class="header">
+      <div class="header-left">
+        <div class="live-badge">
+          <span class="live-dot"></span>
+          LIVE
+        </div>
+      </div>
+      <h1 class="title">全国游泳冠军赛 实时成绩</h1>
+      <div class="header-right">
+        <div class="clock" id="clock"></div>
+        <div class="status-badge" id="statusBadge">连接中</div>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <section class="results-section">
+        <div class="event-info">
+          <div class="event-name" id="eventName">等待数据...</div>
+          <div class="heat-info" id="heatInfo"></div>
+        </div>
+
+        <div class="table-container">
+          <table class="results-table">
+            <thead>
+              <tr>
+                <th class="col-rank">名次</th>
+                <th class="col-lane">泳道</th>
+                <th class="col-name">姓名</th>
+                <th class="col-club">代表队</th>
+                <th class="col-result">成绩</th>
+              </tr>
+            </thead>
+            <tbody id="resultsBody">
+              <tr class="waiting-row">
+                <td colspan="5">等待比赛数据...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="event-nav">
+          <button class="nav-btn" id="prevBtn" onclick="prevEvent()">&#9664; 上一场</button>
+          <div class="event-counter" id="eventCounter"></div>
+          <button class="nav-btn" id="nextBtn" onclick="nextEvent()">下一场 &#9654;</button>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <div class="medal-board">
+          <h2 class="sidebar-title">奖牌榜</h2>
+          <div class="medal-header">
+            <span class="medal-col-rank">#</span>
+            <span class="medal-col-club">代表队</span>
+            <span class="medal-col-count gold-head">🥇</span>
+            <span class="medal-col-count silver-head">🥈</span>
+            <span class="medal-col-count bronze-head">🥉</span>
+            <span class="medal-col-total">总计</span>
+          </div>
+          <div class="medal-list" id="medalList">
+            <div class="medal-empty">暂无数据</div>
+          </div>
+        </div>
+
+        <div class="upcoming-section">
+          <h2 class="sidebar-title">数据统计</h2>
+          <div class="stats-grid">
+            <div class="stat-item">
+              <div class="stat-value" id="totalEvents">0</div>
+              <div class="stat-label">已完成项目</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-value" id="totalAthletes">0</div>
+              <div class="stat-label">参赛运动员</div>
+            </div>
+            <div class="stat-item">
+              <div class="stat-value" id="totalClubs">0</div>
+              <div class="stat-label">参赛代表队</div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-left">全国游泳冠军赛组委会</div>
+      <div class="footer-center" id="updateTime">等待更新...</div>
+      <div class="footer-right">数据实时更新</div>
+    </footer>
+  </div>
+
+  <script>
+    const resultHistory = [];
+    let currentIndex = -1;
+    let autoRotateTimer = null;
+    const AUTO_ROTATE_INTERVAL = 10000;
+    const medalCounts = {};
+
+    function connectWebSocket() {
+      const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${protocol}//${location.host}`);
+
+      ws.onopen = function () {
+        updateStatus('已连接', true);
+      };
+
+      ws.onmessage = function (event) {
+        try {
+          const data = JSON.parse(event.data);
+          if (data.type === 'result') {
+            handleNewResult(data);
+          } else if (data.type === 'connected') {
+            updateStatus('已连接', true);
+          }
+        } catch (e) {
+          console.error('消息解析错误:', e);
+        }
+      };
+
+      ws.onclose = function () {
+        updateStatus('已断开', false);
+        setTimeout(connectWebSocket, 3000);
+      };
+
+      ws.onerror = function () {
+        updateStatus('连接错误', false);
+      };
+    }
+
+    function handleNewResult(data) {
+      resultHistory.push(data);
+      currentIndex = resultHistory.length - 1;
+      updateMedalCounts(data);
+      renderCurrentEvent();
+      updateStats();
+      resetAutoRotate();
+    }
+
+    function renderCurrentEvent() {
+      if (currentIndex < 0 || currentIndex >= resultHistory.length) return;
+      const data = resultHistory[currentIndex];
+
+      const eventName = document.getElementById('eventName');
+      const heatInfo = document.getElementById('heatInfo');
+      const resultsBody = document.getElementById('resultsBody');
+      const eventCounter = document.getElementById('eventCounter');
+      const updateTime = document.getElementById('updateTime');
+
+      eventName.textContent = data.eventName || '未知项目';
+      heatInfo.textContent = data.heat ? `第 ${data.heat} 组` : '';
+
+      eventCounter.textContent = resultHistory.length > 0
+        ? `${currentIndex + 1} / ${resultHistory.length}`
+        : '';
+
+      updateTime.textContent = '最后更新: ' + new Date().toLocaleTimeString('zh-CN');
+
+      const lanes = data.lanes || [];
+      if (lanes.length === 0) {
+        resultsBody.innerHTML = '<tr class="waiting-row"><td colspan="5">暂无成绩数据</td></tr>';
+        return;
+      }
+
+      resultsBody.innerHTML = lanes.map((lane, idx) => {
+        const rankClass = lane.rank <= 3 ? ` rank-${lane.rank}` : '';
+        const animDelay = `animation-delay: ${idx * 0.08}s`;
+        return `<tr class="result-row${rankClass} fade-in" style="${animDelay}">
+          <td class="col-rank"><span class="rank-badge${lane.rank <= 3 ? ` rank-badge-${lane.rank}` : ''}">${lane.rank}</span></td>
+          <td class="col-lane">${lane.lane}</td>
+          <td class="col-name">${lane.name}</td>
+          <td class="col-club">${lane.club}</td>
+          <td class="col-result${lane.rank <= 3 ? ` result-highlight-${lane.rank}` : ''}">${lane.result}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    function updateMedalCounts(data) {
+      const lanes = data.lanes || [];
+      lanes.forEach(lane => {
+        if (!lane.club) return;
+        if (!medalCounts[lane.club]) {
+          medalCounts[lane.club] = { gold: 0, silver: 0, bronze: 0, total: 0 };
+        }
+        if (lane.rank === 1) { medalCounts[lane.club].gold++; medalCounts[lane.club].total++; }
+        if (lane.rank === 2) { medalCounts[lane.club].silver++; medalCounts[lane.club].total++; }
+        if (lane.rank === 3) { medalCounts[lane.club].bronze++; medalCounts[lane.club].total++; }
+      });
+      renderMedalBoard();
+    }
+
+    function renderMedalBoard() {
+      const medalList = document.getElementById('medalList');
+      const sorted = Object.entries(medalCounts)
+        .sort((a, b) => {
+          if (b[1].gold !== a[1].gold) return b[1].gold - a[1].gold;
+          if (b[1].silver !== a[1].silver) return b[1].silver - a[1].silver;
+          if (b[1].bronze !== a[1].bronze) return b[1].bronze - a[1].bronze;
+          return b[1].total - a[1].total;
+        });
+
+      if (sorted.length === 0) {
+        medalList.innerHTML = '<div class="medal-empty">暂无数据</div>';
+        return;
+      }
+
+      medalList.innerHTML = sorted.map(([club, counts], idx) => `
+        <div class="medal-row fade-in" style="animation-delay: ${idx * 0.05}s">
+          <span class="medal-col-rank">${idx + 1}</span>
+          <span class="medal-col-club">${club}</span>
+          <span class="medal-col-count gold-count">${counts.gold}</span>
+          <span class="medal-col-count silver-count">${counts.silver}</span>
+          <span class="medal-col-count bronze-count">${counts.bronze}</span>
+          <span class="medal-col-total">${counts.total}</span>
+        </div>
+      `).join('');
+    }
+
+    function updateStats() {
+      const clubs = new Set();
+      let athletes = 0;
+      resultHistory.forEach(r => {
+        (r.lanes || []).forEach(l => {
+          if (l.club) clubs.add(l.club);
+          athletes++;
+        });
+      });
+      document.getElementById('totalEvents').textContent = resultHistory.length;
+      document.getElementById('totalAthletes').textContent = athletes;
+      document.getElementById('totalClubs').textContent = clubs.size;
+    }
+
+    function prevEvent() {
+      if (currentIndex > 0) {
+        currentIndex--;
+        renderCurrentEvent();
+        resetAutoRotate();
+      }
+    }
+
+    function nextEvent() {
+      if (currentIndex < resultHistory.length - 1) {
+        currentIndex++;
+        renderCurrentEvent();
+        resetAutoRotate();
+      }
+    }
+
+    function resetAutoRotate() {
+      clearInterval(autoRotateTimer);
+      autoRotateTimer = setInterval(function () {
+        if (resultHistory.length > 1) {
+          currentIndex = (currentIndex + 1) % resultHistory.length;
+          renderCurrentEvent();
+        }
+      }, AUTO_ROTATE_INTERVAL);
+    }
+
+    function updateStatus(text, connected) {
+      const badge = document.getElementById('statusBadge');
+      badge.textContent = text;
+      badge.className = 'status-badge' + (connected ? ' connected' : '');
+    }
+
+    function updateClock() {
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const dateStr = now.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
+      document.getElementById('clock').textContent = dateStr + ' ' + timeStr;
+    }
+
+    updateClock();
+    setInterval(updateClock, 1000);
+    connectWebSocket();
+  </script>
+</body>
+</html>

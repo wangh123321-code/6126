@@ -1,0 +1,66 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  - job_name: 'api-gateway'
+    static_configs:
+      - targets: ['api-gateway:8080']
+    metrics_path: '/metrics'
+
+  - job_name: 'user-service'
+    static_configs:
+      - targets: ['user-service:8080']
+    metrics_path: '/metrics'
+
+  - job_name: 'registration-service'
+    static_configs:
+      - targets: ['registration-service:8080']
+    metrics_path: '/metrics'
+
+  - job_name: 'payment-service'
+    static_configs:
+      - targets: ['payment-service:8080']
+    metrics_path: '/metrics'
+
+  - job_name: 'scheduling-service'
+    static_configs:
+      - targets: ['scheduling-service:8080']
+    metrics_path: '/metrics'
+
+  - job_name: 'result-service'
+    static_configs:
+      - targets: ['result-service:8080']
+    metrics_path: '/metrics'
+
+  - job_name: 'redis'
+    static_configs:
+      - targets: ['redis-1:6379', 'redis-2:6379', 'redis-3:6379']
+
+  - job_name: 'mysql-0'
+    static_configs:
+      - targets: ['mysql-shard-0:3306']
+
+  - job_name: 'mysql-1'
+    static_configs:
+      - targets: ['mysql-shard-1:3306']
+
+  - job_name: 'mysql-2'
+    static_configs:
+      - targets: ['mysql-shard-2:3306']
+
+  - job_name: 'mysql-3'
+    static_configs:
+      - targets: ['mysql-shard-3:3306']
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: []
+
+rule_files:
+  - "rules/*.yml"

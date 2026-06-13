@@ -1,0 +1,332 @@
+html, body {
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: #f0f2f5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.page-container {
+  min-height: 100vh;
+}
+
+.login-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+.login-card {
+  width: 400px;
+  padding: 40px;
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.15);
+}
+
+.login-title {
+  text-align: center;
+  margin-bottom: 30px;
+}
+
+.login-title h1 {
+  margin: 0 0 8px 0;
+  color: #1890ff;
+  font-size: 24px;
+}
+
+.login-title p {
+  margin: 0;
+  color: #666;
+  font-size: 14px;
+}
+
+.steps-container {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.card-shadow {
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  padding: 24px;
+}
+
+.page-header {
+  background: white;
+  padding: 16px 24px;
+  border-bottom: 1px solid #e8e8e8;
+  margin-bottom: 24px;
+}
+
+.page-header h2 {
+  margin: 0;
+  font-size: 20px;
+  color: #333;
+}
+
+.header-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.status-draft { color: #faad14; }
+.status-pending { color: #1890ff; }
+.status-paid { color: #52c41a; }
+.status-reviewing { color: #fa8c16; }
+.status-approved { color: #52c41a; }
+.status-rejected { color: #ff4d4f; }
+
+.table-container {
+  background: white;
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.form-section {
+  margin-bottom: 24px;
+}
+
+.form-section-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #333;
+  margin-bottom: 16px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid #1890ff;
+  display: inline-block;
+}
+
+.summary-card {
+  background: #fafafa;
+  border: 1px solid #e8e8e8;
+  border-radius: 8px;
+  padding: 20px;
+  margin-bottom: 16px;
+}
+
+.summary-item {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px dashed #e8e8e8;
+}
+
+.summary-item:last-child {
+  border-bottom: none;
+}
+
+.summary-label {
+  color: #666;
+}
+
+.summary-value {
+  font-weight: 500;
+  color: #333;
+}
+
+.total-amount {
+  font-size: 24px;
+  color: #ff4d4f;
+  font-weight: 600;
+}
+
+.step-content {
+  min-height: 400px;
+  margin-top: 24px;
+}
+
+.event-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.event-card {
+  border: 2px solid #e8e8e8;
+  border-radius: 8px;
+  padding: 16px;
+  cursor: pointer;
+  transition: all 0.3s;
+  background: white;
+}
+
+.event-card:hover {
+  border-color: #1890ff;
+  box-shadow: 0 2px 8px rgba(24, 144, 255, 0.2);
+}
+
+.event-card.selected {
+  border-color: #1890ff;
+  background: #e6f7ff;
+}
+
+.event-card.disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.event-name {
+  font-weight: 500;
+  margin-bottom: 8px;
+  color: #333;
+}
+
+.event-fee {
+  color: #ff4d4f;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.event-type {
+  font-size: 12px;
+  color: #999;
+  margin-top: 4px;
+}
+
+.pay-methods {
+  display: flex;
+  gap: 24px;
+  margin: 24px 0;
+}
+
+.pay-method {
+  flex: 1;
+  border: 2px solid #e8e8e8;
+  border-radius: 8px;
+  padding: 20px;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.3s;
+}
+
+.pay-method:hover {
+  border-color: #1890ff;
+}
+
+.pay-method.selected {
+  border-color: #1890ff;
+  background: #e6f7ff;
+}
+
+.pay-icon {
+  font-size: 48px;
+  margin-bottom: 12px;
+}
+
+.pay-wechat {
+  color: #07c160;
+}
+
+.pay-alipay {
+  color: #1677ff;
+}
+
+.final-list-container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.rank-badge {
+  display: inline-block;
+  width: 28px;
+  height: 28px;
+  line-height: 28px;
+  text-align: center;
+  border-radius: 50%;
+  background: #f0f0f0;
+  color: #666;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.rank-badge.gold {
+  background: #ffd700;
+  color: #fff;
+}
+
+.rank-badge.silver {
+  background: #c0c0c0;
+  color: #fff;
+}
+
+.rank-badge.bronze {
+  background: #cd7f32;
+  color: #fff;
+}
+
+.bigscreen-container {
+  background: #001529;
+  color: white;
+  min-height: 100vh;
+  padding: 20px;
+}
+
+.bigscreen-title {
+  text-align: center;
+  font-size: 36px;
+  font-weight: bold;
+  color: #1890ff;
+  margin-bottom: 20px;
+}
+
+.bigscreen-event {
+  text-align: center;
+  font-size: 28px;
+  margin-bottom: 30px;
+  color: #fff;
+}
+
+.bigscreen-table {
+  font-size: 24px;
+}
+
+.bigscreen-table .ant-table {
+  background: transparent;
+}
+
+.bigscreen-table .ant-table-thead > tr > th {
+  background: #002140;
+  color: #1890ff;
+  font-size: 20px;
+  border-bottom: 2px solid #1890ff;
+}
+
+.bigscreen-table .ant-table-tbody > tr > td {
+  border-bottom: 1px solid #003366;
+  color: #fff;
+  font-size: 20px;
+}
+
+.bigscreen-table .ant-table-tbody > tr:hover > td {
+  background: rgba(24, 144, 255, 0.1);
+}
+
+.dashboard-stat {
+  text-align: center;
+  padding: 20px;
+}
+
+.stat-value {
+  font-size: 36px;
+  font-weight: bold;
+  color: #1890ff;
+}
+
+.stat-label {
+  color: #666;
+  margin-top: 8px;
+}

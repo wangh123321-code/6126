@@ -1,0 +1,418 @@
+version: '3.8'
+
+services:
+  mysql-shard-0:
+    image: mysql:8.0
+    container_name: mysql-shard-0
+    environment:
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: swimming_shard_0
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./database/shard-0:/docker-entrypoint-initdb.d
+      - mysql-data-0:/var/lib/mysql
+    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot123"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mysql-shard-1:
+    image: mysql:8.0
+    container_name: mysql-shard-1
+    environment:
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: swimming_shard_1
+    ports:
+      - "3307:3306"
+    volumes:
+      - ./database/shard-1:/docker-entrypoint-initdb.d
+      - mysql-data-1:/var/lib/mysql
+    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot123"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mysql-shard-2:
+    image: mysql:8.0
+    container_name: mysql-shard-2
+    environment:
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: swimming_shard_2
+    ports:
+      - "3308:3306"
+    volumes:
+      - ./database/shard-2:/docker-entrypoint-initdb.d
+      - mysql-data-2:/var/lib/mysql
+    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot123"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mysql-shard-3:
+    image: mysql:8.0
+    container_name: mysql-shard-3
+    environment:
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: swimming_shard_3
+    ports:
+      - "3309:3306"
+    volumes:
+      - ./database/shard-3:/docker-entrypoint-initdb.d
+      - mysql-data-3:/var/lib/mysql
+    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot123"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis-1:
+    image: redis:7-alpine
+    container_name: redis-1
+    ports:
+      - "6379:6379"
+    command: redis-server --cluster-enabled yes --cluster-config-file nodes.conf --cluster-node-timeout 5000 --appendonly yes
+    volumes:
+      - redis-data-1:/data
+
+  redis-2:
+    image: redis:7-alpine
+    container_name: redis-2
+    ports:
+      - "6380:6379"
+    command: redis-server --cluster-enabled yes --cluster-config-file nodes.conf --cluster-node-timeout 5000 --appendonly yes
+    volumes:
+      - redis-data-2:/data
+
+  redis-3:
+    image: redis:7-alpine
+    container_name: redis-3
+    ports:
+      - "6381:6379"
+    command: redis-server --cluster-enabled yes --cluster-config-file nodes.conf --cluster-node-timeout 5000 --appendonly yes
+    volumes:
+      - redis-data-3:/data
+
+  redis-cluster-init:
+    image: redis:7-alpine
+    container_name: redis-cluster-init
+    depends_on:
+      - redis-1
+      - redis-2
+      - redis-3
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        sleep 5
+        echo "yes" | redis-cli --cluster create redis-1:6379 redis-2:6379 redis-3:6379 --cluster-replicas 0
+        echo "Redis cluster created"
+    restart: "no"
+
+  rocketmq-namesrv:
+    image: apacherocketmq/rocketmq:4.9.5
+    container_name: rocketmq-namesrv
+    ports:
+      - "9876:9876"
+    command: sh mqnamesrv
+    environment:
+      JAVA_OPT_EXT: "-Duser.home=/home/rocketmq -Xms256m -Xmx256m"
+    volumes:
+      - rocketmq-namesrv-data:/home/rocketmq/logs
+
+  rocketmq-broker:
+    image: apacherocketmq/rocketmq:4.9.5
+    container_name: rocketmq-broker
+    ports:
+      - "10911:10911"
+      - "10909:10909"
+    command: sh mqbroker -n rocketmq-namesrv:9876 -c /home/rocketmq/conf/broker.conf
+    environment:
+      JAVA_OPT_EXT: "-Duser.home=/home/rocketmq -Xms512m -Xmx512m"
+    volumes:
+      - ./rocketmq/broker.conf:/home/rocketmq/conf/broker.conf
+      - rocketmq-broker-data:/home/rocketmq/store
+      - rocketmq-broker-logs:/home/rocketmq/logs
+    depends_on:
+      - rocketmq-namesrv
+
+  rocketmq-console:
+    image: apacherocketmq/rocketmq-dashboard:1.0.0
+    container_name: rocketmq-console
+    ports:
+      - "8080:8080"
+    environment:
+      JAVA_OPTS: "-Drocketmq.namesrv.addr=rocketmq-namesrv:9876 -Dcom.rocketmq.sendMessageWithVIPChannel=false"
+    depends_on:
+      - rocketmq-namesrv
+
+  user-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: user-service
+    container_name: user-service
+    ports:
+      - "8001:8080"
+    environment:
+      - DB_HOSTS=mysql-shard-0:3306,mysql-shard-1:3306,mysql-shard-2:3306,mysql-shard-3:3306
+      - DB_USER=root
+      - DB_PASSWORD=root123
+      - REDIS_ADDRS=redis-1:6379,redis-2:6379,redis-3:6379
+      - ROCKETMQ_NAMESRV=rocketmq-namesrv:9876
+      - SERVICE_PORT=8080
+    depends_on:
+      mysql-shard-0:
+        condition: service_healthy
+      mysql-shard-1:
+        condition: service_healthy
+      mysql-shard-2:
+        condition: service_healthy
+      mysql-shard-3:
+        condition: service_healthy
+      redis-cluster-init:
+        condition: service_completed_successfully
+      rocketmq-namesrv:
+        condition: service_started
+
+  registration-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: registration-service
+    container_name: registration-service
+    ports:
+      - "8002:8080"
+    environment:
+      - DB_HOSTS=mysql-shard-0:3306,mysql-shard-1:3306,mysql-shard-2:3306,mysql-shard-3:3306
+      - DB_USER=root
+      - DB_PASSWORD=root123
+      - REDIS_ADDRS=redis-1:6379,redis-2:6379,redis-3:6379
+      - ROCKETMQ_NAMESRV=rocketmq-namesrv:9876
+      - SERVICE_PORT=8080
+    depends_on:
+      mysql-shard-0:
+        condition: service_healthy
+      mysql-shard-1:
+        condition: service_healthy
+      mysql-shard-2:
+        condition: service_healthy
+      mysql-shard-3:
+        condition: service_healthy
+      redis-cluster-init:
+        condition: service_completed_successfully
+      rocketmq-namesrv:
+        condition: service_started
+
+  payment-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: payment-service
+    container_name: payment-service
+    ports:
+      - "8003:8080"
+    environment:
+      - DB_HOSTS=mysql-shard-0:3306,mysql-shard-1:3306,mysql-shard-2:3306,mysql-shard-3:3306
+      - DB_USER=root
+      - DB_PASSWORD=root123
+      - REDIS_ADDRS=redis-1:6379,redis-2:6379,redis-3:6379
+      - ROCKETMQ_NAMESRV=rocketmq-namesrv:9876
+      - SERVICE_PORT=8080
+    depends_on:
+      mysql-shard-0:
+        condition: service_healthy
+      mysql-shard-1:
+        condition: service_healthy
+      mysql-shard-2:
+        condition: service_healthy
+      mysql-shard-3:
+        condition: service_healthy
+      redis-cluster-init:
+        condition: service_completed_successfully
+      rocketmq-namesrv:
+        condition: service_started
+
+  scheduling-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: scheduling-service
+    container_name: scheduling-service
+    ports:
+      - "8004:8080"
+    environment:
+      - DB_HOSTS=mysql-shard-0:3306,mysql-shard-1:3306,mysql-shard-2:3306,mysql-shard-3:3306
+      - DB_USER=root
+      - DB_PASSWORD=root123
+      - REDIS_ADDRS=redis-1:6379,redis-2:6379,redis-3:6379
+      - ROCKETMQ_NAMESRV=rocketmq-namesrv:9876
+      - SERVICE_PORT=8080
+    depends_on:
+      mysql-shard-0:
+        condition: service_healthy
+      mysql-shard-1:
+        condition: service_healthy
+      mysql-shard-2:
+        condition: service_healthy
+      mysql-shard-3:
+        condition: service_healthy
+      redis-cluster-init:
+        condition: service_completed_successfully
+      rocketmq-namesrv:
+        condition: service_started
+
+  result-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: result-service
+    container_name: result-service
+    ports:
+      - "8005:8080"
+    environment:
+      - DB_HOSTS=mysql-shard-0:3306,mysql-shard-1:3306,mysql-shard-2:3306,mysql-shard-3:3306
+      - DB_USER=root
+      - DB_PASSWORD=root123
+      - REDIS_ADDRS=redis-1:6379,redis-2:6379,redis-3:6379
+      - ROCKETMQ_NAMESRV=rocketmq-namesrv:9876
+      - SERVICE_PORT=8080
+    depends_on:
+      mysql-shard-0:
+        condition: service_healthy
+      mysql-shard-1:
+        condition: service_healthy
+      mysql-shard-2:
+        condition: service_healthy
+      mysql-shard-3:
+        condition: service_healthy
+      redis-cluster-init:
+        condition: service_completed_successfully
+      rocketmq-namesrv:
+        condition: service_started
+
+  api-gateway:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: api-gateway
+    container_name: api-gateway
+    ports:
+      - "8000:8080"
+    environment:
+      - USER_SERVICE_URL=http://user-service:8080
+      - REGISTRATION_SERVICE_URL=http://registration-service:8080
+      - PAYMENT_SERVICE_URL=http://payment-service:8080
+      - SCHEDULING_SERVICE_URL=http://scheduling-service:8080
+      - RESULT_SERVICE_URL=http://result-service:8080
+      - REDIS_ADDRS=redis-1:6379,redis-2:6379,redis-3:6379
+      - SERVICE_PORT=8080
+      - RATE_LIMIT_QPS=10000
+    depends_on:
+      - user-service
+      - registration-service
+      - payment-service
+      - scheduling-service
+      - result-service
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - API_BASE_URL=http://api-gateway:8080
+      - NODE_ENV=production
+    depends_on:
+      - api-gateway
+
+  big-screen:
+    build:
+      context: ./big-screen
+      dockerfile: Dockerfile
+    container_name: big-screen
+    ports:
+      - "3001:3000"
+    environment:
+      - ROCKETMQ_NAMESRV=rocketmq-namesrv:9876
+      - WS_PORT=3000
+    depends_on:
+      - rocketmq-namesrv
+
+  prometheus:
+    image: prom/prometheus:v2.45.0
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    command: --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
+
+  grafana:
+    image: grafana/grafana:10.0.0
+    container_name: grafana
+    ports:
+      - "3002:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin123
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources
+    depends_on:
+      - prometheus
+
+  reconciliation-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      args:
+        SERVICE: reconciliation-service
+    container_name: reconciliation-service
+    environment:
+      - DB_HOSTS=mysql-shard-0:3306,mysql-shard-1:3306,mysql-shard-2:3306,mysql-shard-3:3306
+      - DB_USER=root
+      - DB_PASSWORD=root123
+      - ROCKETMQ_NAMESRV=rocketmq-namesrv:9876
+      - RECONCILIATION_CRON=0 0 2 * * *
+    depends_on:
+      mysql-shard-0:
+        condition: service_healthy
+      mysql-shard-1:
+        condition: service_healthy
+      mysql-shard-2:
+        condition: service_healthy
+      mysql-shard-3:
+        condition: service_healthy
+      rocketmq-namesrv:
+        condition: service_started
+
+volumes:
+  mysql-data-0:
+  mysql-data-1:
+  mysql-data-2:
+  mysql-data-3:
+  redis-data-1:
+  redis-data-2:
+  redis-data-3:
+  rocketmq-namesrv-data:
+  rocketmq-broker-data:
+  rocketmq-broker-logs:
+  prometheus-data:
+  grafana-data:
