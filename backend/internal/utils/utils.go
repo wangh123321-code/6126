@@ -3,6 +3,7 @@ package utils
 import (
 	"crypto/md5"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"regexp"
@@ -203,4 +204,9 @@ func Paginate(page, pageSize int) (int, int) {
 	}
 	offset := (page - 1) * pageSize
 	return offset, pageSize
+}
+
+func MarshalJSON(v interface{}) []byte {
+	data, _ := json.Marshal(v)
+	return data
 }
