@@ -220,7 +220,7 @@ CREATE TABLE IF NOT EXISTS results (
     athlete_name VARCHAR(50) NOT NULL COMMENT '运动员姓名',
     club_name VARCHAR(200) COMMENT '俱乐部名称',
     result_time VARCHAR(20) COMMENT '比赛成绩',
-    rank INT COMMENT '排名',
+    `rank` INT COMMENT '排名',
     is_dq TINYINT NOT NULL DEFAULT 0 COMMENT '是否犯规：0-否 1-是',
     dq_reason VARCHAR(200) COMMENT '犯规原因',
     is_relay TINYINT NOT NULL DEFAULT 0 COMMENT '是否接力',
@@ -229,7 +229,7 @@ CREATE TABLE IF NOT EXISTS results (
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_event_id (event_id),
     INDEX idx_athlete_id (athlete_id),
-    INDEX idx_rank (rank),
+    INDEX idx_rank (`rank`),
     INDEX idx_created_at (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='成绩表';
 

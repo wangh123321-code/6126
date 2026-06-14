@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"fmt"
 	"sync"
 	"time"
 
@@ -58,7 +59,7 @@ func RateLimitMiddleware() gin.HandlerFunc {
 
 func RedisRateLimit(key string, limit int, window time.Duration) (bool, error) {
 	now := time.Now().Unix()
-	windowKey := key + ":" + string(rune('0'+int(now/int64(window.Seconds()))))
+	windowKey := key + ":" + fmt.Sprintf("%d", now/int64(window.Seconds()))
 
 	count, err := redis.Incr(windowKey)
 	if err != nil {

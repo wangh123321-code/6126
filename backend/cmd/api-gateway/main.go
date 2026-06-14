@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -86,7 +87,7 @@ func prometheusMiddleware() gin.HandlerFunc {
 		c.Next()
 
 		status := c.Writer.Status()
-		httpRequestsTotal.WithLabelValues(c.FullPath(), c.Request.Method, string(rune(status))).Inc()
+		httpRequestsTotal.WithLabelValues(c.FullPath(), c.Request.Method, fmt.Sprintf("%d", status)).Inc()
 	}
 }
 

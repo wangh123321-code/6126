@@ -3,6 +3,9 @@ package main
 import (
 	"database/sql"
 	"log"
+	"strconv"
+	"strings"
+	"time"
 	"swimming-championship/internal/config"
 	"swimming-championship/internal/database"
 	"swimming-championship/internal/middleware"
@@ -340,6 +343,31 @@ func getAthlete(c *gin.Context) {
 	response.Success(c, a)
 }
 
+func calcAgeFromBirthday(birthday string) int {
+	if birthday == "" || len(birthday) < 10 {
+		return 0
+	}
+	parts := strings.Split(birthday, "-")
+	if len(parts) != 3 {
+		return 0
+	}
+	birthYear, err1 := strconv.Atoi(parts[0])
+	birthMonth, err2 := strconv.Atoi(parts[1])
+	birthDay, err3 := strconv.Atoi(parts[2])
+	if err1 != nil || err2 != nil || err3 != nil {
+		return 0
+	}
+	now := time.Now()
+	age := now.Year() - birthYear
+	if int(now.Month()) < birthMonth || (int(now.Month()) == birthMonth && now.Day() < birthDay) {
+		age--
+	}
+	if age < 0 {
+		age = 0
+	}
+	return age
+}
+
 func updateAthlete(c *gin.Context) {
 	orgID := middleware.GetOrgID(c)
 	id := utils.StringToInt64(c.Param("id"))
@@ -360,15 +388,32 @@ func updateAthlete(c *gin.Context) {
 
 	db := database.GetDBByOrgID(orgID)
 
-	age := 0
-	if req.Birthday != "" {
-		age = utils.GetAgeFromIDCard("")
+	var currentAge int
+	var currentBirthday sql.NullString
+	db.QueryRow("SELECT age, birthday FROM athletes WHERE id = ? AND org_id = ?", id, orgID).Scan(&currentAge, &currentBirthday)
+
+	age := currentAge
+	birthdayToSave := req.Birthday
+
+	if currentBirthday.Valid && currentBirthday.String != "" && (req.Birthday == "" || req.Birthday == currentBirthday.String) {
+		birthdayToSave = currentBirthday.String
+	}
+
+	if req.Birthday != "" && req.Birthday != currentBirthday.String {
+		if len(req.Birthday) == 18 && utils.IsValidIDCard(req.Birthday) {
+			age = utils.GetAgeFromIDCard(req.Birthday)
+		} else {
+			calc := calcAgeFromBirthday(req.Birthday)
+			if calc > 0 {
+				age = calc
+			}
+		}
 	}
 
 	_, err := db.Exec(`
 		UPDATE athletes SET name=?, gender=?, birthday=?, age=?, province=?, city=?, phone=?, status=?
 		WHERE id = ? AND org_id = ?
-	`, req.Name, req.Gender, req.Birthday, age, req.Province, req.City, req.Phone, req.Status, id, orgID)
+	`, req.Name, req.Gender, birthdayToSave, age, req.Province, req.City, req.Phone, req.Status, id, orgID)
 	if err != nil {
 		response.ServerError(c, "更新失败")
 		return
@@ -1123,11 +1168,12 @@ func rejectRegistration(c *gin.Context) {
 		return
 	}
 
+	nowStr := utils.FormatTime(time.Now())
 	db := database.GetDBByShard(shardIndex)
 	_, err := db.Exec(`
 		UPDATE registrations SET status = 5, qualification_review_by = ?, qualification_review_time = ?,
 			qualification_reject_reason = ? WHERE id = ? AND status = 3
-	`, userID, req.Reason, id)
+	`, userID, nowStr, req.Reason, id)
 	if err != nil {
 		response.ServerError(c, "审核失败")
 		return

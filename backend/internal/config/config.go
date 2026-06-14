@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -70,5 +71,5 @@ func GetShardIndex(orgID int64) int {
 }
 
 func GetShardDBName(shardIndex int) string {
-	return "swimming_shard_" + string(rune('0'+shardIndex))
+	return "swimming_shard_" + fmt.Sprintf("%d", shardIndex)
 }

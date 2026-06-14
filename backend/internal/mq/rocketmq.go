@@ -3,7 +3,6 @@ package mq
 import (
 	"encoding/json"
 	"log"
-	"swimming-championship/internal/config"
 	"sync"
 )
 

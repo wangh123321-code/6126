@@ -91,7 +91,7 @@ INSERT INTO schedules (event_id, event_name, heat_no, lane_no, athlete_id, athle
 (2, '男子100米自由泳', 1, 3, 24, '季新杰', '上海游泳俱乐部', '48.65', 0, 1);
 
 -- 成绩数据
-INSERT INTO results (event_id, event_name, heat_no, lane_no, athlete_id, athlete_name, club_name, result_time, rank, is_dq, is_relay, status) VALUES
+INSERT INTO results (event_id, event_name, heat_no, lane_no, athlete_id, athlete_name, club_name, result_time, `rank`, is_dq, is_relay, status) VALUES
 (15, '女子100米自由泳', 1, 4, 1, '张雨霏', '北京市游泳运动管理中心', '52.35', 1, 0, 0, 2),
 (15, '女子100米自由泳', 1, 5, 3, '杨浚瑄', '北京市游泳运动管理中心', '53.01', 2, 0, 0, 2),
 (15, '女子100米自由泳', 1, 3, 2, '李冰洁', '北京市游泳运动管理中心', '53.88', 3, 0, 0, 2),

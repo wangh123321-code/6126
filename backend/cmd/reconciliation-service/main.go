@@ -78,11 +78,11 @@ func runReconciliation() {
 		db := database.GetDBByShard(i)
 
 		var reconID int64
-		db.Exec(`
+		result, _ := db.Exec(`
 			INSERT INTO reconciliation_records (reconciliation_date, status)
 			VALUES (?, 0)
 		`, today)
-		reconID, _ = db.LastInsertId()
+		reconID, _ = result.LastInsertId()
 
 		var shardRegOrders int
 		var shardRegAmount float64

@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log"
 	"math/rand"
 	"sort"
@@ -411,7 +412,7 @@ func generateSchedules(c *gin.Context) {
 func regenerateSchedules(c *gin.Context) {
 	var req struct {
 		EventID int64 `json:"event_id" binding:"required"`
-		Reason  string `json:"reason"`
+		Reason  string `json:"reason" binding:"required"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.ParamError(c, "参数错误")
@@ -420,6 +421,7 @@ func regenerateSchedules(c *gin.Context) {
 
 	userID := middleware.GetUserID(c)
 	username := middleware.GetUsername(c)
+	orgID := middleware.GetOrgID(c)
 
 	var beforeData []Schedule
 	for i := 0; i < database.GetShardCount(); i++ {
@@ -440,38 +442,221 @@ func regenerateSchedules(c *gin.Context) {
 	}
 
 	beforeJSON, _ := json.Marshal(beforeData)
+	afterJSON, _ := json.Marshal([]Schedule{})
 
-	generateSchedules(c)
+	shardIndex := 0
+	if orgID > 0 {
+		shardIndex = config.GetShardIndex(orgID)
+	}
+	db := database.GetDBByShard(shardIndex)
+	result, err := db.Exec(`
+		INSERT INTO arbitrations (org_id, type, related_id, title, reason, applicant_id, applicant_name,
+			status, before_data, after_data)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, orgID, ArbTypeSchedule, req.EventID, "重新生成编排申请", req.Reason,
+		userID, username, ArbStatusPending, string(beforeJSON), string(afterJSON))
+	if err != nil {
+		response.ServerError(c, "提交仲裁申请失败")
+		return
+	}
 
-	var afterData []Schedule
+	arbID, _ := result.LastInsertId()
+
+	mq.SendMessage(mq.TopicScheduling, "arbitration_created", utils.Int64ToString(arbID), gin.H{
+		"arbitration_id": arbID,
+		"type":           ArbTypeSchedule,
+		"related_id":     req.EventID,
+		"title":          "重新生成编排申请",
+		"applicant":      username,
+		"reason":         req.Reason,
+		"status":         ArbStatusPending,
+	})
+
+	response.Success(c, gin.H{
+		"event_id":       req.EventID,
+		"arbitration_id": arbID,
+		"status":         "pending",
+		"message":        "已提交仲裁审批，待仲裁委员审核通过后才会重新生成编排",
+	})
+}
+
+func doRegenerateSchedulesByEventID(eventID int64, username string) error {
+	type Entry struct {
+		AthleteID   int64
+		AthleteName string
+		ClubID      int64
+		ClubName    string
+		SeedTime    string
+		SeedSeconds float64
+		IsRelay     int
+		RelayTeamID int64
+		OrgID       int64
+	}
+
+	var eventName string
+	var isRelay int
 	for i := 0; i < database.GetShardCount(); i++ {
 		db := database.GetDBByShard(i)
-		rows, _ := db.Query(`
-			SELECT id, event_id, event_name, heat_no, lane_no, athlete_id, athlete_name, club_name
-			FROM schedules WHERE event_id = ?
-		`, req.EventID)
-		if rows != nil {
-			for rows.Next() {
-				var s Schedule
-				rows.Scan(&s.ID, &s.EventID, &s.EventName, &s.HeatNo, &s.LaneNo,
-					&s.AthleteID, &s.AthleteName, &s.ClubName)
-				afterData = append(afterData, s)
+		var name string
+		var typ int
+		err := db.QueryRow("SELECT name, type FROM events WHERE id = ?", eventID).Scan(&name, &typ)
+		if err == nil {
+			eventName = name
+			if typ == 2 {
+				isRelay = 1
 			}
-			rows.Close()
+			break
 		}
 	}
 
-	afterJSON, _ := json.Marshal(afterData)
+	if eventName == "" {
+		return fmt.Errorf("event not found: %d", eventID)
+	}
 
-	shardIndex := 0
-	db := database.GetDBByShard(shardIndex)
-	db.Exec(`
-		INSERT INTO arbitrations (org_id, type, related_id, title, reason, applicant_id, applicant_name,
-			status, before_data, after_data)
-		VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-	`, 0, ArbTypeSchedule, req.EventID, "重新生成编排-"+req.Reason, req.Reason,
-		userID, username, string(beforeJSON), string(afterJSON))
+	var entries []Entry
+	for i := 0; i < database.GetShardCount(); i++ {
+		db := database.GetDBByShard(i)
+		if isRelay == 1 {
+			rows, err := db.Query(`
+				SELECT rt.id, rt.team_name, rt.club_id, c.name
+				FROM relay_teams rt
+				INNER JOIN clubs c ON rt.club_id = c.id
+				WHERE rt.event_id = ? AND rt.status = 1 AND c.status = 1
+			`, eventID)
+			if err == nil && rows != nil {
+				for rows.Next() {
+					var relayTeamID int64
+					var teamName string
+					var clubID int64
+					var clubName string
+					rows.Scan(&relayTeamID, &teamName, &clubID, &clubName)
+					entries = append(entries, Entry{
+						AthleteID:   relayTeamID,
+						AthleteName: teamName,
+						ClubID:      clubID,
+						ClubName:    clubName,
+						SeedTime:    "00:00.00",
+						SeedSeconds: 9999.0,
+						IsRelay:     1,
+						RelayTeamID: relayTeamID,
+						OrgID:       0,
+					})
+				}
+				rows.Close()
+			}
+		} else {
+			rows, err := db.Query(`
+				SELECT r.athlete_id, r.athlete_name, r.club_id, c.name, ri.best_result
+				FROM registrations r
+				INNER JOIN registration_items ri ON r.id = ri.registration_id
+				INNER JOIN clubs c ON r.club_id = c.id
+				WHERE ri.event_id = ? AND r.status = 4 AND ri.status = 1 AND c.status = 1
+			`, eventID)
+			if err == nil && rows != nil {
+				for rows.Next() {
+					var athleteID int64
+					var athleteName string
+					var clubID int64
+					var clubName string
+					var bestResult sql.NullString
+					rows.Scan(&athleteID, &athleteName, &clubID, &clubName, &bestResult)
+					seedTime := "00:00.00"
+					seedSeconds := 9999.0
+					if bestResult.Valid && bestResult.String != "" {
+						seedTime = bestResult.String
+						seedSeconds = parseTimeToSeconds(seedTime)
+					}
+					entries = append(entries, Entry{
+						AthleteID:   athleteID,
+						AthleteName: athleteName,
+						ClubID:      clubID,
+						ClubName:    clubName,
+						SeedTime:    seedTime,
+						SeedSeconds: seedSeconds,
+						IsRelay:     0,
+						OrgID:       0,
+					})
+				}
+				rows.Close()
+			}
+		}
+	}
 
+	if len(entries) == 0 {
+		return fmt.Errorf("no entries for event: %d", eventID)
+	}
+
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].SeedSeconds != entries[j].SeedSeconds {
+			return entries[i].SeedSeconds < entries[j].SeedSeconds
+		}
+		return rand.Intn(2) == 0
+	})
+
+	heatCount := (len(entries) + LanesPerHeat - 1) / LanesPerHeat
+
+	type LaneAssignment struct {
+		HeatNo   int
+		LaneNo   int
+		Entry    Entry
+	}
+
+	var assignments []LaneAssignment
+	for heat := 0; heat < heatCount; heat++ {
+		start := heat * LanesPerHeat
+		end := start + LanesPerHeat
+		if end > len(entries) {
+			end = len(entries)
+		}
+		heatEntries := entries[start:end]
+		if len(heatEntries) > 1 {
+			for i := len(heatEntries) - 1; i > 0; i-- {
+				j := rand.Intn(i + 1)
+				if heatEntries[i].SeedSeconds == heatEntries[j].SeedSeconds {
+					heatEntries[i], heatEntries[j] = heatEntries[j], heatEntries[i]
+				}
+			}
+		}
+		laneOrder := getOptimalLaneOrder(len(heatEntries))
+		for idx, entry := range heatEntries {
+			if idx < len(laneOrder) {
+				assignments = append(assignments, LaneAssignment{
+					HeatNo: heat + 1,
+					LaneNo: laneOrder[idx],
+					Entry:  entry,
+				})
+			}
+		}
+	}
+
+	for i := 0; i < database.GetShardCount(); i++ {
+		db := database.GetDBByShard(i)
+		db.Exec("DELETE FROM schedules WHERE event_id = ?", eventID)
+	}
+
+	for _, a := range assignments {
+		shardIndex := int(a.Entry.AthleteID % 4)
+		if shardIndex < 0 || shardIndex >= database.GetShardCount() {
+			shardIndex = 0
+		}
+		db := database.GetDBByShard(shardIndex)
+		db.Exec(`
+			INSERT INTO schedules (event_id, event_name, heat_no, lane_no, athlete_id, athlete_name,
+				club_name, seed_time, is_relay, relay_team_id, status)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+		`, eventID, eventName, a.HeatNo, a.LaneNo, a.Entry.AthleteID, a.Entry.AthleteName,
+			a.Entry.ClubName, a.Entry.SeedTime, a.Entry.IsRelay, a.Entry.RelayTeamID)
+	}
+
+	mq.SendMessage(mq.TopicScheduling, mq.TagSchedulingGenerate, utils.Int64ToString(eventID), gin.H{
+		"event_id":     eventID,
+		"event_name":   eventName,
+		"heat_count":   heatCount,
+		"entry_count":  len(entries),
+		"operator_name": username,
+	})
+
+	return nil
 }
 
 func getHeatList(c *gin.Context) {
@@ -725,7 +910,7 @@ func approveArbitration(c *gin.Context) {
 		var tempOrgID int64
 		var tempType int
 		var tempRelatedID int64
-		err := db.QueryRow("SELECT org_id, type, related_id FROM arbitrations WHERE id = ? AND status = 0", id).Scan(&tempOrgID, &tempType, &tempRelatedID)
+		err := db.QueryRow("SELECT org_id, type, related_id FROM arbitrations WHERE id = ? AND status = ?", id, ArbStatusPending).Scan(&tempOrgID, &tempType, &tempRelatedID)
 		if err == nil {
 			orgID = tempOrgID
 			arbType = tempType
@@ -744,18 +929,56 @@ func approveArbitration(c *gin.Context) {
 
 	tx, _ := db.Begin()
 
-	tx.Exec(`
-		UPDATE arbitrations SET status = 1, approver_id = ?, approver_name = ?, approve_time = NOW(), approve_opinion = ?
-		WHERE id = ?
-	`, userID, username, req.Opinion, id)
+	nowStr := utils.FormatTime(time.Now())
 
 	if arbType == ArbTypeSchedule {
-		// 执行编排修改
+		err := doRegenerateSchedulesByEventID(relatedID, username)
+		if err != nil {
+			tx.Rollback()
+			response.BusinessError(c, "重新生成编排失败: "+err.Error())
+			return
+		}
+
+		var afterData []Schedule
+		for i := 0; i < database.GetShardCount(); i++ {
+			sdb := database.GetDBByShard(i)
+			rows, _ := sdb.Query(`
+				SELECT id, event_id, event_name, heat_no, lane_no, athlete_id, athlete_name, club_name
+				FROM schedules WHERE event_id = ?
+			`, relatedID)
+			if rows != nil {
+				for rows.Next() {
+					var s Schedule
+					rows.Scan(&s.ID, &s.EventID, &s.EventName, &s.HeatNo, &s.LaneNo,
+						&s.AthleteID, &s.AthleteName, &s.ClubName)
+					afterData = append(afterData, s)
+				}
+				rows.Close()
+			}
+		}
+		afterJSON, _ := json.Marshal(afterData)
+
+		_, _ = tx.Exec(`
+			UPDATE arbitrations SET status = ?, approver_id = ?, approver_name = ?, approve_time = ?, approve_opinion = ?, after_data = ?
+			WHERE id = ? AND status = ?
+		`, ArbStatusApproved, userID, username, nowStr, req.Opinion, string(afterJSON), id, ArbStatusPending)
+
 	} else if arbType == ArbTypeResult {
-		// 执行成绩修改
+		_, _ = tx.Exec(`
+			UPDATE arbitrations SET status = ?, approver_id = ?, approver_name = ?, approve_time = ?, approve_opinion = ?
+			WHERE id = ? AND status = ?
+		`, ArbStatusApproved, userID, username, nowStr, req.Opinion, id, ArbStatusPending)
+	} else {
+		_, _ = tx.Exec(`
+			UPDATE arbitrations SET status = ?, approver_id = ?, approver_name = ?, approve_time = ?, approve_opinion = ?
+			WHERE id = ? AND status = ?
+		`, ArbStatusApproved, userID, username, nowStr, req.Opinion, id, ArbStatusPending)
 	}
 
-	tx.Commit()
+	if err := tx.Commit(); err != nil {
+		response.ServerError(c, "审批提交失败")
+		return
+	}
 
 	mq.SendMessage(mq.TopicScheduling, "arbitration_approved", utils.Int64ToString(id), gin.H{
 		"arbitration_id": id,
@@ -763,9 +986,16 @@ func approveArbitration(c *gin.Context) {
 		"related_id":     relatedID,
 		"approver":       username,
 		"org_id":         orgID,
+		"status":         ArbStatusApproved,
 	})
 
-	response.Success(c, nil)
+	response.Success(c, gin.H{
+		"arbitration_id": id,
+		"status":         "approved",
+		"related_id":     relatedID,
+		"type":           arbType,
+		"message":        "仲裁审批通过，变更已生效",
+	})
 }
 
 func rejectArbitration(c *gin.Context) {
@@ -797,11 +1027,12 @@ func rejectArbitration(c *gin.Context) {
 		return
 	}
 
+	nowStr := utils.FormatTime(time.Now())
 	db := database.GetDBByShard(shardIndex)
 	_, err := db.Exec(`
-		UPDATE arbitrations SET status = 2, approver_id = ?, approver_name = ?, approve_time = NOW(), approve_opinion = ?
-		WHERE id = ?
-	`, userID, username, req.Opinion, id)
+		UPDATE arbitrations SET status = ?, approver_id = ?, approver_name = ?, approve_time = ?, approve_opinion = ?
+		WHERE id = ? AND status = ?
+	`, ArbStatusRejected, userID, username, nowStr, req.Opinion, id, ArbStatusPending)
 	if err != nil {
 		response.ServerError(c, "审批失败")
 		return
@@ -811,9 +1042,14 @@ func rejectArbitration(c *gin.Context) {
 		"arbitration_id": id,
 		"approver":       username,
 		"reject_reason":  req.Opinion,
+		"status":         ArbStatusRejected,
 	})
 
-	response.Success(c, nil)
+	response.Success(c, gin.H{
+		"arbitration_id": id,
+		"status":         "rejected",
+		"message":        "仲裁已拒绝",
+	})
 }
 
 func parseTimeToSeconds(timeStr string) float64 {

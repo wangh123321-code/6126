@@ -69,7 +69,7 @@ INSERT INTO schedules (event_id, event_name, heat_no, lane_no, athlete_id, athle
 (10, '男子100米蝶泳', 1, 4, 9, '孙佳俊', '湖北省游泳队', '51.50', 0, 1);
 
 -- 成绩数据
-INSERT INTO results (event_id, event_name, heat_no, lane_no, athlete_id, athlete_name, club_name, result_time, rank, is_dq, is_relay, status) VALUES
+INSERT INTO results (event_id, event_name, heat_no, lane_no, athlete_id, athlete_name, club_name, result_time, `rank`, is_dq, is_relay, status) VALUES
 (23, '女子100米蝶泳', 1, 4, 1, '王一淳', '山东省游泳运动管理中心', '57.10', 1, 0, 0, 2),
 (21, '女子100米仰泳', 1, 4, 6, '彭旭玮', '湖北省游泳队', '58.50', 1, 0, 0, 2);
 
